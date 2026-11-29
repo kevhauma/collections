@@ -1,7 +1,18 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { redirect, type LoaderFunctionArgs, type Params } from "react-router";
+import { z } from "zod";
 import { requestContext } from "../context";
-import { listWishlist, listWishlistSlugs, updateWishlist, type Wishlist } from "../db/wishlist";
+import { listCollections } from "../db/collections";
+import {
+  addWishlistCollection,
+  listWishlist,
+  listWishlistCollections,
+  listWishlistSlugs,
+  moveWishlistCollection,
+  removeWishlistCollection,
+  updateWishlist,
+  type Wishlist,
+} from "../db/wishlist";
 import { requireAdmin } from "../features/auth/guard";
 import { commitImage } from "../features/images/change";
 import { prepareFormImage } from "../features/images/form";
@@ -19,9 +30,10 @@ import { Input } from "../ui/input";
 import { SaveRow } from "./admin-parts";
 import { CollectionNameFields } from "./collection-name-fields";
 import { ImageSection } from "./image-section";
+import { WishlistCollections } from "./wishlist-collections";
 
-// /admin/w/:slug/settings (TICKET-WSH-09): name, slug, visibility, the collection reminders (TICKET-WSH-06) and
-// deletion, laid out like a collection's settings.
+// /admin/w/:slug/settings (TICKET-WSH-09): name, slug, visibility, budget range, cover, the collections whose wants it
+// shows (TICKET-WSH-12) and deletion, laid out like a collection's settings.
 
 // The page reads the wishlist itself: after a form post, RSC renders without rerunning loaders.
 export const loader = ({ params }: LoaderFunctionArgs) => {
@@ -61,7 +73,31 @@ const remove = async (wishlist: Wishlist) => {
   return redirect("/admin/wishlists");
 };
 
-export const action = wishlistAction((wishlist, form) => (form.intent === "delete" ? remove(wishlist) : save(wishlist, form)));
+// The collection id (and target rank) come from the client: a malformed one, or one the repository refuses (unknown,
+// already picked, not picked), is a 400, thrown like the other admin routes do.
+const pick = z.object({ collectionId: z.coerce.number().int(), to: z.coerce.number().int().optional() });
+
+const refused = (): never => {
+  throw new Response(null, { status: 400 });
+};
+
+const pickIntent =
+  (change: (wishlistId: number, collectionId: number, to?: number) => boolean) => (wishlist: Wishlist, form: FormInput) => {
+    const parsed = pick.safeParse(form);
+    return parsed.success && change(wishlist.id, parsed.data.collectionId, parsed.data.to)
+      ? redirect(`/admin/w/${wishlist.slug}/settings#collections`)
+      : refused();
+  };
+
+const intents: Record<string, (wishlist: Wishlist, form: FormInput) => unknown> = {
+  delete: remove,
+  addCollection: pickIntent(addWishlistCollection),
+  removeCollection: pickIntent(removeWishlistCollection),
+  moveCollection: pickIntent((wishlistId, collectionId, to) => to !== undefined && moveWishlistCollection(wishlistId, collectionId, to)),
+};
+
+// The settings form posts no intent.
+export const action = wishlistAction((wishlist, form) => (intents[String(form.intent)] ?? save)(wishlist, form));
 
 // The delete card and its confirmation dialog, which says how many wishes go with it.
 const DeleteWishlist = ({ name, count }: { name: string; count: number }) => {
@@ -115,6 +151,8 @@ export default function WishlistSettings({ params, actionData }: { params: Param
   const wishlist = requireWishlist(params.slug);
   const { errors, values, saved } = actionData ?? { errors: {}, values: { name: wishlist.name, slug: wishlist.slug } };
   const name = wishlist.name;
+  const picked = listWishlistCollections(wishlist.id);
+  const pickedIds = new Set(picked.map((collection) => collection.id));
   return (
     <div className="grid max-w-xl gap-8">
       <title>{t({ id: "collections.settings.title", message: `Settings · ${name}` })}</title>
@@ -144,18 +182,13 @@ export default function WishlistSettings({ params, actionData }: { params: Param
             defaultChecked={wishlist.isPublic === 1}
             label={t({ id: "collections.settings.public", message: "Public: anyone with the link can see it" })}
           />
-          <Checkbox
-            name="showReminders"
-            defaultChecked={wishlist.showReminders === 1}
-            label={t({ id: "wishlists.settings.reminders", message: "Show my collections' want lists on this wishlist" })}
-          />
           <fieldset className="grid gap-4">
             <legend className="mb-1 font-bold">
               <Trans id="wishlists.settings.priceRange">Budget range</Trans>
             </legend>
             <p className="text-ink-soft">
               <Trans id="wishlists.settings.priceRangeHint">
-                Ideas from my collections that cost within this range show on the public wishlist. Leave a box empty for no limit.
+                Wants from the collections picked below that cost within this range show on the public wishlist. Leave a box empty for no limit.
               </Trans>
             </p>
             <div className="flex flex-wrap gap-4">
@@ -192,6 +225,8 @@ export default function WishlistSettings({ params, actionData }: { params: Param
           <SaveRow saved={saved} />
         </form>
       </Card>
+
+      <WishlistCollections slug={wishlist.slug} picked={picked} others={listCollections().filter((collection) => !pickedIds.has(collection.id))} />
 
       <DeleteWishlist name={name} count={listWishlist(wishlist.id).length} />
     </div>

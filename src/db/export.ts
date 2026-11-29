@@ -3,7 +3,7 @@ import { db } from "./connection";
 import { listFields, type Field } from "./fields";
 import type { Item } from "./items";
 import { getDefaultLocale } from "./settings";
-import { listWishlists, type WishItem, type WishlistSettings } from "./wishlist";
+import { listWishlistCollections, listWishlists, type WishItem, type WishlistSettings } from "./wishlist";
 
 // Everything the export needs (TICKET-BAK-01), private fields included: it's the owner's backup.
 
@@ -16,7 +16,8 @@ export type SnapshotCollection = Omit<Collection, "id"> & {
 
 type SnapshotWish = Omit<WishItem, "id" | "wishlistId"> & { createdAt: number; updatedAt: number };
 
-export type SnapshotWishlist = WishlistSettings & { items: SnapshotWish[] };
+// `collections`: the picked collections' slugs, in rank order (TICKET-WSH-12).
+export type SnapshotWishlist = WishlistSettings & { collections: string[]; items: SnapshotWish[] };
 
 export type Snapshot = {
   defaultLocale: string;
@@ -57,11 +58,11 @@ export const readSnapshot = (): Snapshot =>
       fields: listFields(id).map(({ valueCount: _count, isTitle: _title, ...field }) => field),
       items: itemsOf(id),
     })),
-    wishlists: listWishlists().map(({ id, name, slug, isPublic, showReminders }) => ({
+    wishlists: listWishlists().map(({ id, name, slug, isPublic }) => ({
       name,
       slug,
       isPublic,
-      showReminders,
+      collections: listWishlistCollections(id).map((collection) => collection.slug),
       items: wishItems(id),
     })),
   }))();

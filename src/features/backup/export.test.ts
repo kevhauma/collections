@@ -10,7 +10,7 @@ import { readSnapshot } from "../../db/export";
 import { createField, listFields } from "../../db/fields";
 import { createItem } from "../../db/items";
 import { setDefaultLocale } from "../../db/settings";
-import { createWishItem, createWishlist, updateWishlist } from "../../db/wishlist";
+import { addWishlistCollection, createWishItem, createWishlist, updateWishlist } from "../../db/wishlist";
 import { processImage } from "../images/process";
 import { buildExport, exportFilename } from "./export";
 
@@ -92,7 +92,10 @@ const setup = async () => {
     await sharp({ create: { width: 400, height: 400, channels: 3, background: "#7bd389" } }).png().toBuffer(),
     uploads,
   );
-  updateWishlist(1, { name: "Wishlist", slug: "wishlist", isPublic: 1, showReminders: 1, minPrice: null, maxPrice: null });
+  updateWishlist(1, { name: "Wishlist", slug: "wishlist", isPublic: 1, minPrice: null, maxPrice: null });
+  // Picked collections (TICKET-WSH-12), not in name order.
+  addWishlistCollection(1, vinyl.id);
+  addWishlistCollection(1, books.id);
   createWishItem(1, { title: "Lamp", link: "https://shop.example/lamp", note: 'Brass, "big" one', price: "€25", image: lamp });
   createWishItem(1, { title: "Mug", link: null, note: null, price: null, image: "lost-mug" });
   const cake = await processImage(
@@ -104,12 +107,12 @@ const setup = async () => {
 };
 
 describe("buildExport", () => {
-  it("writes an empty wishlist with its flags and a header-only CSV", async () => {
-    expect(readSnapshot().wishlists).toEqual([{ name: "Wishlist", slug: "wishlist", isPublic: 0, showReminders: 1, items: [] }]);
+  it("writes an empty wishlist with its settings and a header-only CSV", async () => {
+    expect(readSnapshot().wishlists).toEqual([{ name: "Wishlist", slug: "wishlist", isPublic: 0, collections: [], items: [] }]);
     const files = await unzip(await bytesOf(buildExport(readSnapshot(), uploads)));
     expect(JSON.parse(files.get("data.json")!.toString())).toMatchObject({
-      version: 3,
-      wishlists: [{ name: "Wishlist", slug: "wishlist", isPublic: false, showReminders: true, items: [] }],
+      version: 4,
+      wishlists: [{ name: "Wishlist", slug: "wishlist", isPublic: false, collections: [], items: [] }],
     });
     expect(files.get("csv/_wishlist-wishlist.csv")!.toString("utf8")).toBe("﻿rank,title,link,note,price,image\r\n");
   });
@@ -134,21 +137,21 @@ describe("buildExport", () => {
       ].sort(),
     );
     const data = JSON.parse(files.get("data.json")!.toString());
-    expect(data).toMatchObject({ version: 3, exportedAt: "2026-11-13T10:00:00.000Z", settings: { defaultLocale: "nl" } });
+    expect(data).toMatchObject({ version: 4, exportedAt: "2026-11-13T10:00:00.000Z", settings: { defaultLocale: "nl" } });
     expect(data.missingImages.toSorted()).toEqual(["gone", "lost-cover", "lost-mug", "lost-spine"]);
     const [birthday, wishlist] = data.wishlists;
     expect(birthday).toEqual({
       name: "Birthday",
       slug: "birthday",
       isPublic: false,
-      showReminders: false,
+      collections: [],
       items: [expect.objectContaining({ title: "Cake", rank: 1, image: `images/${cake}.webp` })],
     });
     expect(wishlist).toEqual({
       name: "Wishlist",
       slug: "wishlist",
       isPublic: true,
-      showReminders: true,
+      collections: ["vinyl", "books"],
       items: [
         {
           title: "Lamp",
@@ -178,8 +181,8 @@ describe("buildExport", () => {
       defaultView: "grid",
       image: `images/${cover}.webp`,
       itemImage: `images/${sleeve}.webp`,
-      showOnWishlist: true,
     });
+    expect(vinyl).not.toHaveProperty("showOnWishlist");
     type Exported = { label: string; isPublic: boolean; required: boolean; prefix: string | null; suffix: string | null };
     expect(vinyl.fields.map((field: Exported) => [field.label, field.isPublic, field.required, field.prefix, field.suffix])).toEqual([
       ["Title", true, true, null, null],

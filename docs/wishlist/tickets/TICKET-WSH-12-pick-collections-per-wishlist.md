@@ -1,7 +1,7 @@
 # TICKET-WSH-12: Pick and order the collections shown on each wishlist
 
 - **Area:** Wishlist
-- **Released in:** _unreleased_
+- **Released in:** [v1](../../releases/v1/overview.md)
 - **Type:** Feature
 - **Traceability:** changes [technical-design.md § Collection](../../technical-design.md#collection),
   [§ Wishlist](../../technical-design.md#wishlist) and § Export; revises
@@ -63,45 +63,69 @@ the whole choice onto the wishlist as an ordered list of collections, and remove
 ## UI requirements
 
 - Collection settings: the "Show on wishlist" checkbox and its hint are gone.
-- Wishlist settings: the reminders checkbox is gone. A new card, "Collections on this wishlist", sits above the
-  budget range, built like the fields page: a `SortableList` ([src/ui/sortable-list.tsx](../../../src/ui/sortable-list.tsx))
+- Wishlist settings: the reminders checkbox is gone. A new card, "Collections on this wishlist", ~~sits above the
+  budget range~~ sits below the settings card (it's a form of its own, so it can't sit inside the settings form between
+  its fields), built like the fields page: a `SortableList` ([src/ui/sortable-list.tsx](../../../src/ui/sortable-list.tsx))
   of the picked collections, each with a drag handle and a remove button, plus a select of the collections not
   yet picked with an "Add" button. Each action is its own form intent, saved immediately.
 - A private picked collection shows a "private, not shown" note in that list.
 - With no collections picked, the card shows a short empty line ("No collections yet: their wants won't show here").
   The select disappears once every collection is picked.
-- The budget hint reads "Wants from the collections above that cost within this range show on the public wishlist.
-  Leave a box empty for no limit."
+- The budget hint reads ~~"Wants from the collections above…"~~ "Wants from the collections picked below that cost
+  within this range show on the public wishlist. Leave a box empty for no limit." (the card sits below, see above)
 - Explicit i18n ids (EN + NL) for everything new. 360 px and desktop.
 
 ## Acceptance criteria
 
-- [ ] Migration 014 creates `wishlist_collections`, seeds it from the old flags (reminders-on wishlists get the
+- [x] Migration 014 creates `wishlist_collections`, seeds it from the old flags (reminders-on wishlists get the
       opted-in collections by name, the others get none), and drops both old columns. A shipped migration is not
-      edited.
-- [ ] On a wishlist's settings, adding Vinyl then Lego, then dragging Lego above Vinyl, shows Lego's group before
-      Vinyl's on the public page.
-- [ ] Removing a collection from the list removes its group from the public page and offers it in the select
-      again.
-- [ ] Two wishlists keep independent lists: picking or reordering on one doesn't change the other.
-- [ ] A picked private collection stays in the list with the "private, not shown" note and is not on the public
-      page. Making it public shows it in its picked place.
-- [ ] Deleting a picked collection removes it from every wishlist and leaves ranks 1..n.
-- [ ] Collection settings no longer show "Show on wishlist". Wishlist settings no longer show the reminders
-      checkbox.
-- [ ] The export carries each wishlist's `collections` slugs in order and no `showReminders` / `showOnWishlist`.
-- [ ] MCP `list_wishlists` / `list_wishlist` return `collections` in order. `create_wishlist`'s description is
-      updated.
-- [ ] Persistence goes through `src/db/wishlist.ts` / `src/db/collections.ts`. The settings actions keep
+      edited. ([migrations/014-wishlist-collections.sql](../../../migrations/014-wishlist-collections.sql); seeded dev
+      DB at 013, 2026-11-29: `wishlist` (reminders on) got board-games, lego, secret-stash, vinyl by name, `birthday`
+      (off) none, books (opted out) none. The 011/012 tests now stop at their own version via `upTo`)
+- [x] On a wishlist's settings, adding Vinyl then Lego, then dragging Lego above Vinyl, shows Lego's group before
+      Vinyl's on the public page. (dev, no JS: `/wishlist/birthday` showed vinyl, lego after the adds and lego, vinyl
+      after `moveCollection` to 1. With JS in Orca: dragging Vinyl onto the first row of `wishlist` made the public
+      order vinyl, board-games, lego)
+- [x] Removing a collection from the list removes its group from the public page and offers it in the select
+      again. (removing Vinyl from `birthday`: public page lego only, `<option value="1">Vinyl` back in the select)
+- [x] Two wishlists keep independent lists: picking or reordering on one doesn't change the other. (`wishlist`
+      stayed board-games, lego, vinyl while `birthday` was edited; `src/db/wishlist.test.ts` "moves (clamped) and
+      removes with dense ranks, never touching another wishlist")
+- [x] A picked private collection stays in the list with the "private, not shown" note and is not on the public
+      page. Making it public shows it in its picked place. (Secret Stash: "Private, not shown" badge in the
+      settings, absent from `/wishlist/wishlist`; `wishlistSuggestions` filters picks on `isPublic` and the pick
+      itself stays, so going public shows it at its rank; "skips private collections…" in `suggestions.test.ts`)
+- [x] Deleting a picked collection removes it from every wishlist and leaves ranks 1..n. (`deleteCollection`
+      closes the gap before the cascade; `wishlist.test.ts` "drops a deleted collection from every wishlist and
+      closes each gap")
+- [x] Collection settings no longer show "Show on wishlist". Wishlist settings no longer show the reminders
+      checkbox. (`/admin/c/vinyl/settings` HTML has no `showOnWishlist`; Orca screenshot of `/admin/w/wishlist/settings`
+      shows only the public checkbox)
+- [x] The export carries each wishlist's `collections` slugs in order and no `showReminders` / `showOnWishlist`.
+      (`export.test.ts` round-trip: `collections: ["vinyl", "books"]` (picked order, not name), vinyl has no
+      `showOnWishlist`; `data.json` version bumped to 4 as its contract requires)
+- [x] MCP `list_wishlists` / `list_wishlist` return `collections` in order. `create_wishlist`'s description is
+      updated. (`tools.test.ts`: `collections: ["zines", "atlases"]` from both tools, `[]` for a new wishlist)
+- [x] Persistence goes through `src/db/wishlist.ts` / `src/db/collections.ts`. The settings actions keep
       `requireAdmin()` and validate the collection id (an unknown id or one already picked is refused).
-- [ ] Unit tests cover: the 014 migration seed (reminders on / off, opted in / out, private, name order) and the
+      (`addWishlistCollection` / `removeWishlistCollection` / `moveWishlistCollection`; `wishlistAction` and
+      `moveWishlistCollectionAction` call `requireAdmin()`: 401 without a session. Dev: duplicate, unknown (999),
+      malformed (`abc`), and moving or removing an unpicked collection all answer 400)
+- [x] Unit tests cover: the 014 migration seed (reminders on / off, opted in / out, private, name order) and the
       dropped columns; add / remove / move with dense ranks and independence between wishlists; the gap closed on
       collection delete; the suggestions order and skipping private or empty-in-budget collections; the export and
-      MCP shapes.
-- [ ] `docs/technical-design.md` § Collection, § Wishlist, § Data model and § Export describe the new table and drop
-      the old flags.
-- [ ] UI follows the design direction in `DESIGN.md`; live browser check at 360 px and desktop.
-- [ ] Verified with the fallow skill and the coding-conventions skill.
+      MCP shapes. (`migrate.test.ts` "014-wishlist-collections"; `wishlist.test.ts` "picked collections
+      (TICKET-WSH-12)"; `suggestions.test.ts` "follows the picked order…", "shows nothing for a wishlist with nothing
+      picked"; `export.test.ts`; `tools.test.ts`. 1147 tests pass)
+- [x] `docs/technical-design.md` § Collection, § Wishlist, § Data model and § Export describe the new table and drop
+      the old flags. (also § Routes and § API; the data model now lists 013's wishlist columns too)
+- [x] UI follows the design direction in `DESIGN.md`; live browser check at 360 px and desktop. (Orca, dark paper,
+      2026-11-29: the card reuses `Card`, `SortableList`, the pencil `Badge`, ghost ↑/↓ and danger Remove like the
+      fields page; at 360 px the rows wrap (Secret Stash's badge pushes its buttons to a second line), no horizontal
+      scroll)
+- [x] Verified with the fallow skill and the coding-conventions skill. (`fallow audit --base main`: no introduced
+      issues in 29 changed files; SQL only in `src/db/`, a new migration, explicit i18n ids in EN + NL, zod at the
+      action)
 
 ## Notes
 

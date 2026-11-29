@@ -56,7 +56,6 @@ export const parseSettings = (form: FormInput, { taken, sortable, linkable }: Se
       ...nameAndSlug(taken),
       // An unchecked checkbox sends nothing.
       isPublic: checkbox,
-      showOnWishlist: checkbox,
       defaultView: z.enum(defaultViews),
       defaultSort: optionalChoice(sortable),
       defaultDir: z.enum(sortDirections),

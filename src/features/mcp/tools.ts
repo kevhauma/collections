@@ -8,6 +8,7 @@ import {
   getWishlist,
   getWishlistBySlug,
   listWishlist,
+  listWishlistCollections,
   listWishlists,
   moveWishItem,
   type WishItem,
@@ -139,7 +140,8 @@ const wishlistView = (wishlist: Wishlist & { itemCount: number }) => ({
   slug: wishlist.slug,
   name: wishlist.name,
   public: wishlist.isPublic === 1,
-  showReminders: wishlist.showReminders === 1,
+  // The collections whose in-budget wants its public page shows, in order (TICKET-WSH-12).
+  collections: listWishlistCollections(wishlist.id).map((collection) => collection.slug),
   itemCount: wishlist.itemCount,
 });
 
@@ -392,15 +394,15 @@ export const tools = {
   list_wishlists: tool({
     description:
       "Every wishlist (lists not bound to a collection, like a birthday list) by name, with its slug, whether it's " +
-      "public, whether it reminds visitors of the collections' want lists, and how many items it has.",
+      "public, the collections whose wants its public page shows (slugs, in order), and how many items it has.",
     annotations: read,
     input: z.object({}),
     run: () => listWishlists().map(wishlistView),
   }),
   create_wishlist: tool({
     description:
-      "Creates a private wishlist without collection reminders; its slug is made from the name. Visibility and " +
-      "reminders are changed in the admin UI.",
+      "Creates a private wishlist without collections; its slug is made from the name. Visibility and " +
+      "collections are changed in the admin UI.",
     input: z.object({ name: z.string() }),
     run: ({ name }) => {
       const created = addWishlist({ name });

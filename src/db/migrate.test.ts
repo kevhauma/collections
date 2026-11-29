@@ -247,7 +247,8 @@ describe("011-show-on-wishlist", () => {
   it("adds show_on_wishlist, on for collections that already exist", () => {
     db = atVersion(10);
     db.prepare("insert into collections (id, slug, name) values (1, 'records', 'Records')").run();
-    expect(migrate(db)).toContain("011-show-on-wishlist.sql");
+    // Stops at 011: 014 drops the column again.
+    expect(migrate(db, upTo(11))).toContain("011-show-on-wishlist.sql");
     expect(db.prepare("select show_on_wishlist from collections").get()).toEqual({ show_on_wishlist: 1 });
   });
 });
@@ -260,7 +261,8 @@ describe("012-several-wishlists", () => {
     [["Lamp", 2], ["Mug", 1], ["Rug", 3]].forEach(([title, rank]) =>
       db!.prepare("insert into wishlist_items (title, rank, image) values (?, ?, 'img')").run(title, rank),
     );
-    expect(migrate(db)).toContain("012-several-wishlists.sql");
+    // Stops at 012: 014 drops show_reminders again.
+    expect(migrate(db, upTo(12))).toContain("012-several-wishlists.sql");
     expect(db.prepare("select id, name, slug, is_public, show_reminders from wishlists").all()).toEqual([
       { id: 1, name: "Wishlist", slug: "wishlist", is_public: 1, show_reminders: 1 },
     ]);
@@ -279,5 +281,30 @@ describe("012-several-wishlists", () => {
     db = atVersion(11);
     expect(migrate(db)).toContain("012-several-wishlists.sql");
     expect(db.prepare("select is_public from wishlists").pluck().get()).toBe(0);
+  });
+});
+
+describe("014-wishlist-collections", () => {
+  it("picks the opted-in collections, by name, for wishlists with reminders on, then drops both flags", () => {
+    db = atVersion(13);
+    const collection = db.prepare("insert into collections (id, slug, name, is_public, show_on_wishlist) values (?, ?, ?, ?, ?)");
+    collection.run(1, "vinyl", "Vinyl", 1, 1);
+    collection.run(2, "lego", "lego", 0, 1);
+    collection.run(3, "books", "Books", 1, 0);
+    collection.run(4, "art", "Art", 1, 1);
+    db.prepare("update wishlists set show_reminders = 1 where id = 1").run();
+    db.prepare("insert into wishlists (id, name, slug, show_reminders) values (2, 'House', 'house', 0)").run();
+    expect(migrate(db)).toContain("014-wishlist-collections.sql");
+    expect(db.prepare("select wishlist_id, collection_id, rank from wishlist_collections order by wishlist_id, rank").all()).toEqual([
+      { wishlist_id: 1, collection_id: 4, rank: 1 },
+      { wishlist_id: 1, collection_id: 2, rank: 2 },
+      { wishlist_id: 1, collection_id: 1, rank: 3 },
+    ]);
+    const columns = (table: string) => db!.prepare(`select name from pragma_table_info('${table}')`).pluck().all();
+    expect(columns("collections")).not.toContain("show_on_wishlist");
+    expect(columns("wishlists")).not.toContain("show_reminders");
+    db.prepare("delete from collections where id = 2").run();
+    db.prepare("delete from wishlists where id = 1").run();
+    expect(db.prepare("select count(*) from wishlist_collections").pluck().get()).toBe(0);
   });
 });

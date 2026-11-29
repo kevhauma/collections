@@ -7,9 +7,11 @@ import { toCsv } from "./csv";
 // The full export (TICKET-BAK-01): data.json (the contract TICKET-BAK-02's restore reads; change it only by bumping
 // `version`), csv/<slug>.csv for spreadsheets, and images/<uuid>.webp at display size. Restore regenerates thumbnails.
 // Version 2 added the wishlist (TICKET-WSH-02), with csv/_wishlist.csv: a slug can't start with "_". Version 3 has
-// several wishlists (TICKET-WSH-08): `wishlists` replaces `wishlist`, with one csv/_wishlist-<slug>.csv each.
+// several wishlists (TICKET-WSH-08): `wishlists` replaces `wishlist`, with one csv/_wishlist-<slug>.csv each. Version 4
+// (TICKET-WSH-12): each wishlist lists its picked `collections` (slugs, in order) in place of `showReminders`, and
+// collections lose `showOnWishlist`.
 
-const version = 3;
+const version = 4;
 
 const imagePath = (id: string) => `images/${id}.webp`;
 const iso = (unixSeconds: number) => new Date(unixSeconds * 1000).toISOString();
@@ -32,7 +34,6 @@ const exportCollection = (collection: SnapshotCollection, imageOf: (id: string |
   titleLinkFieldId: collection.titleLinkFieldId,
   image: imageOf(collection.image),
   itemImage: imageOf(collection.itemImage),
-  showOnWishlist: collection.showOnWishlist === 1,
   fields: collection.fields.map((field) => ({ ...field, required: field.required === 1, isPublic: field.isPublic === 1 })),
   items: collection.items.map((item) => ({
     status: item.status,
@@ -66,7 +67,7 @@ const exportWishlist = (wishlist: SnapshotWishlist, imageOf: (id: string | null)
   name: wishlist.name,
   slug: wishlist.slug,
   isPublic: wishlist.isPublic === 1,
-  showReminders: wishlist.showReminders === 1,
+  collections: wishlist.collections,
   items: wishlist.items.map((item) => ({
     ...item,
     image: imageOf(item.image),

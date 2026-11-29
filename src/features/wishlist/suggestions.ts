@@ -1,9 +1,10 @@
-import { getCollectionBySlug, listWishlistReminders } from "../../db/collections";
+import { getCollectionBySlug } from "../../db/collections";
 import { listFields, type Field } from "../../db/fields";
 import { listItems, type Item } from "../../db/items";
+import { listWishlistCollections, type Wishlist } from "../../db/wishlist";
 
-// The in-budget want items of each collection shown on a public wishlist (TICKET-WSH-06): per collection, its want
-// items whose price sits in the wishlist's range, with the collection's public fields so the page can show a small
+// The in-budget want items of each collection picked for a public wishlist (TICKET-WSH-06, picked per wishlist since
+// TICKET-WSH-12): per public collection, in the picked order, its want items whose price sits in the wishlist's range, with the collection's public fields so the page can show a small
 // grid (picture and title) that enlarges to the item's other fields. Items are read with publicOnly, so private
 // fields never reach a visitor.
 
@@ -41,10 +42,10 @@ const inRange = (amount: number, min: number | null, max: number | null): boolea
 
 // A collection without a price field only matches an open-ended range, since its items carry no comparable price.
 // shortcut: scans every want item of those collections in memory; fine for a personal hoard, add SQL paging past a few thousand.
-export const wishlistSuggestions = (min: number | null, max: number | null): CollectionSuggestions[] => {
+export const wishlistSuggestions = ({ id, minPrice: min, maxPrice: max }: Pick<Wishlist, "id" | "minPrice" | "maxPrice">): CollectionSuggestions[] => {
   const groups: CollectionSuggestions[] = [];
-  for (const summary of listWishlistReminders()) {
-    const collection = getCollectionBySlug(summary.slug);
+  for (const picked of listWishlistCollections(id).filter((collection) => collection.isPublic === 1)) {
+    const collection = getCollectionBySlug(picked.slug);
     if (!collection) continue;
     const fields = listFields(collection.id);
     const priceField = priceFieldOf(fields);

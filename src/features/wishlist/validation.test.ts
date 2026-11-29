@@ -73,16 +73,16 @@ describe("parseWishlistSettings", () => {
     return parsed.success ? [] : parsed.error.issues.map((issue) => `${String(issue.path[0])}:${issue.message}`);
   };
 
-  it("trims name and slug and reads both checkboxes ticked", () => {
-    expect(parseWishlistSettings({ name: " Birthday ", slug: " birthday ", isPublic: "on", showReminders: "on" }, taken)).toMatchObject({
+  it("trims name and slug and reads the public checkbox ticked", () => {
+    expect(parseWishlistSettings({ name: " Birthday ", slug: " birthday ", isPublic: "on" }, taken)).toMatchObject({
       success: true,
-      data: { name: "Birthday", slug: "birthday", isPublic: 1, showReminders: 1 },
+      data: { name: "Birthday", slug: "birthday", isPublic: 1 },
     });
   });
 
-  it("reads absent checkboxes as unticked", () => {
+  it("reads an absent checkbox as unticked", () => {
     expect(parseWishlistSettings({ name: "Birthday", slug: "birthday" }, taken)).toMatchObject({
-      data: { isPublic: 0, showReminders: 0 },
+      data: { isPublic: 0 },
     });
   });
 

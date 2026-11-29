@@ -45,7 +45,6 @@ export const parseWishlistSettings = (form: FormInput, taken: ReadonlySet<string
     .object({
       ...nameAndSlug(taken, { takenKey: "wishlistTaken", reserved: new Set() }),
       isPublic: checkbox,
-      showReminders: checkbox,
       minPrice: optionalPrice,
       maxPrice: optionalPrice,
     })

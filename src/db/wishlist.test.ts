@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { slugify, uniqueSlug } from "../features/collections/slug";
+import { createCollection, deleteCollection, getCollectionBySlug } from "./collections";
 import { db } from "./connection";
 import {
+  addWishlistCollection,
   createWishItem,
   createWishlist,
   deleteWishItem,
@@ -15,9 +17,12 @@ import {
   getWishlistBySlug,
   listPublicWishlists,
   listWishlist,
+  listWishlistCollections,
   listWishlists,
   listWishlistSlugs,
   moveWishItem,
+  moveWishlistCollection,
+  removeWishlistCollection,
   updateWishItem,
   updateWishlist,
 } from "./wishlist";
@@ -147,13 +152,12 @@ describe("wishlist items", () => {
 });
 
 describe("wishlists", () => {
-  it("creates a private wishlist without reminders, found by id and slug", () => {
+  it("creates a private wishlist, found by id and slug", () => {
     expect(getWishlist(b)).toEqual({
       id: b,
       name: "Birthday",
       slug: "birthday",
       isPublic: 0,
-      showReminders: 0,
       image: null,
       minPrice: null,
       maxPrice: null,
@@ -167,7 +171,7 @@ describe("wishlists", () => {
     add("A");
     add("B");
     add("C");
-    updateWishlist(b, { name: "Birthday", slug: "birthday", isPublic: 0, showReminders: 0, minPrice: null, maxPrice: null }, "cover-b");
+    updateWishlist(b, { name: "Birthday", slug: "birthday", isPublic: 0, minPrice: null, maxPrice: null }, "cover-b");
     expect(listWishlists().map(({ name, itemCount, image }) => ({ name, itemCount, image }))).toEqual([
       { name: "apples", itemCount: 0, image: null },
       { name: "Birthday", itemCount: 0, image: "cover-b" },
@@ -192,20 +196,19 @@ describe("wishlists", () => {
     expect(getWishlist(createWishlist("Birthday", slug))?.slug).toBe("birthday-2");
   });
 
-  it("updates name, slug and both flags", () => {
-    updateWishlist(b, { name: "House", slug: "house", isPublic: 1, showReminders: 1, minPrice: 5, maxPrice: 50 });
+  it("updates name, slug, visibility and price range", () => {
+    updateWishlist(b, { name: "House", slug: "house", isPublic: 1, minPrice: 5, maxPrice: 50 });
     expect(getWishlist(b)).toEqual({
       id: b,
       name: "House",
       slug: "house",
       isPublic: 1,
-      showReminders: 1,
       image: null,
       minPrice: 5,
       maxPrice: 50,
     });
-    updateWishlist(b, { name: "House", slug: "house", isPublic: 0, showReminders: 0, minPrice: null, maxPrice: null });
-    expect(getWishlist(b)).toMatchObject({ isPublic: 0, showReminders: 0 });
+    updateWishlist(b, { name: "House", slug: "house", isPublic: 0, minPrice: null, maxPrice: null });
+    expect(getWishlist(b)).toMatchObject({ isPublic: 0 });
   });
 
   it("deletes a wishlist with its items, returning their image ids, and leaves the others alone", () => {
@@ -217,5 +220,67 @@ describe("wishlists", () => {
     expect(getWishlist(b)).toBeUndefined();
     expect(listWishlist(b)).toEqual([]);
     expect(ranks()).toEqual(["1:A"]);
+  });
+});
+
+describe("picked collections (TICKET-WSH-12)", () => {
+  beforeEach(() => {
+    db().prepare("delete from collections").run();
+  });
+
+  const collection = (name: string) => {
+    createCollection(name, name.toLowerCase(), "Title");
+    return getCollectionBySlug(name.toLowerCase())!.id;
+  };
+  const picked = (wishlistId = a) => listWishlistCollections(wishlistId).map((c) => c.name);
+  const ranksOf = (wishlistId: number) =>
+    db().prepare("select rank from wishlist_collections where wishlist_id = ? order by rank").pluck().all(wishlistId);
+
+  it("adds at the bottom, refuses an unknown or already picked collection, and starts empty", () => {
+    expect(picked(b)).toEqual([]);
+    const vinyl = collection("Vinyl");
+    const lego = collection("Lego");
+    expect(addWishlistCollection(a, vinyl)).toBe(true);
+    expect(addWishlistCollection(a, lego)).toBe(true);
+    expect(addWishlistCollection(a, vinyl)).toBe(false);
+    expect(addWishlistCollection(a, 9999)).toBe(false);
+    expect(picked()).toEqual(["Vinyl", "Lego"]);
+    expect(listWishlistCollections(a)[0]).toEqual({ id: vinyl, slug: "vinyl", name: "Vinyl", isPublic: 0 });
+  });
+
+  it("moves (clamped) and removes with dense ranks, never touching another wishlist", () => {
+    const [vinyl, lego, books] = ["Vinyl", "Lego", "Books"].map(collection) as [number, number, number];
+    [vinyl, lego, books].forEach((id) => addWishlistCollection(a, id));
+    [books, vinyl].forEach((id) => addWishlistCollection(b, id));
+    expect(moveWishlistCollection(a, books, 1)).toBe(true);
+    expect(picked()).toEqual(["Books", "Vinyl", "Lego"]);
+    expect(moveWishlistCollection(a, books, 99)).toBe(true);
+    expect(picked()).toEqual(["Vinyl", "Lego", "Books"]);
+    expect(moveWishlistCollection(b, lego, 1)).toBe(false);
+    expect(removeWishlistCollection(a, vinyl)).toBe(true);
+    expect(removeWishlistCollection(a, vinyl)).toBe(false);
+    expect(picked()).toEqual(["Lego", "Books"]);
+    expect(ranksOf(a)).toEqual([1, 2]);
+    expect(picked(b)).toEqual(["Books", "Vinyl"]);
+  });
+
+  it("drops a deleted collection from every wishlist and closes each gap", () => {
+    const [vinyl, lego, books] = ["Vinyl", "Lego", "Books"].map(collection) as [number, number, number];
+    [vinyl, lego, books].forEach((id) => addWishlistCollection(a, id));
+    [lego, books].forEach((id) => addWishlistCollection(b, id));
+    const other = createWishlist("Other", "other");
+    addWishlistCollection(other, books);
+    deleteCollection(lego);
+    expect(picked()).toEqual(["Vinyl", "Books"]);
+    expect(ranksOf(a)).toEqual([1, 2]);
+    expect(picked(b)).toEqual(["Books"]);
+    expect(ranksOf(b)).toEqual([1]);
+    expect(ranksOf(other)).toEqual([1]);
+  });
+
+  it("goes with its wishlist", () => {
+    addWishlistCollection(b, collection("Vinyl"));
+    deleteWishlist(b);
+    expect(db().prepare("select count(*) from wishlist_collections where wishlist_id = ?").pluck().get(b)).toBe(0);
   });
 });

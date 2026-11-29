@@ -9,8 +9,6 @@ export type Wishlist = {
   name: string;
   slug: string;
   isPublic: 0 | 1;
-  // Whether the collections' want lists are reminded of on its public page (TICKET-WSH-06).
-  showReminders: 0 | 1;
   // The cover picture (image id, files as for item images), shown on its card and above its items.
   image: string | null;
   // The range that picks the in-budget ideas on its public page; null bounds are open-ended.
@@ -20,9 +18,9 @@ export type Wishlist = {
 
 type WishlistSummary = Wishlist & { itemCount: number };
 
-// The export's shape (db/export.ts) depends on this staying the four core settings; the cover and price range are
-// edited through `WishlistEdit` instead.
-export type WishlistSettings = Pick<Wishlist, "name" | "slug" | "isPublic" | "showReminders">;
+// The export's shape (db/export.ts) depends on this staying the core settings; the cover and price range are edited
+// through `WishlistEdit` instead.
+export type WishlistSettings = Pick<Wishlist, "name" | "slug" | "isPublic">;
 
 // What the settings form saves besides the cover image (which `updateWishlist` takes separately).
 export type WishlistEdit = WishlistSettings & Pick<Wishlist, "minPrice" | "maxPrice">;
@@ -43,7 +41,7 @@ export type WishItem = {
 export type WishWrite = Pick<WishItem, "title" | "link" | "note" | "price"> & { image?: string | null };
 
 const wishlistColumns =
-  "id, name, slug, is_public as isPublic, show_reminders as showReminders, image, min_price as minPrice, max_price as maxPrice";
+  "id, name, slug, is_public as isPublic, image, min_price as minPrice, max_price as maxPrice";
 const columns = "id, wishlist_id as wishlistId, title, link, note, price, image, rank";
 
 const summaries = (publicOnly: boolean): WishlistSummary[] =>
@@ -75,7 +73,7 @@ export const getWishlistBySlug = (slug: string): Wishlist | undefined =>
 export const listWishlistSlugs = (): Set<string> =>
   new Set(db().prepare("select slug from wishlists").pluck().all() as string[]);
 
-// Private, reminders off. A taken slug throws (unique constraint): get a free one from `uniqueSlug` first.
+// Private, with no collections picked. A taken slug throws (unique constraint): get a free one from `uniqueSlug` first.
 export const createWishlist = (name: string, slug: string): number =>
   Number(db().prepare("insert into wishlists (name, slug) values (?, ?)").run(name, slug).lastInsertRowid);
 
@@ -83,11 +81,11 @@ export const createWishlist = (name: string, slug: string): number =>
 export const updateWishlist = (id: number, settings: WishlistEdit, image?: string | null): void => {
   db()
     .prepare(
-      `update wishlists set name = @name, slug = @slug, is_public = @isPublic, show_reminders = @showReminders,
+      `update wishlists set name = @name, slug = @slug, is_public = @isPublic,
          min_price = @minPrice, max_price = @maxPrice,
          image = iif(@keepImage, image, @image), updated_at = unixepoch() where id = @id`,
     )
-    .run({ name: settings.name, slug: settings.slug, isPublic: settings.isPublic, showReminders: settings.showReminders,
+    .run({ name: settings.name, slug: settings.slug, isPublic: settings.isPublic,
       minPrice: settings.minPrice, maxPrice: settings.maxPrice, id, image: image ?? null, keepImage: image === undefined ? 1 : 0 });
 };
 
@@ -156,5 +154,54 @@ export const moveWishItem = (wishlistId: number, id: number, toRank: number): bo
     if (!ids.includes(id)) return false;
     const setRank = db().prepare("update wishlist_items set rank = ? where id = ?");
     moveInList(ids, ids.indexOf(id), toRank - 1).forEach((itemId, index) => setRank.run(index + 1, itemId));
+    return true;
+  })();
+
+// A collection picked for a wishlist (TICKET-WSH-12): its in-budget wants show on the wishlist's public page, in rank
+// order, while it's public.
+export type PickedCollection = { id: number; slug: string; name: string; isPublic: 0 | 1 };
+
+export const listWishlistCollections = (wishlistId: number): PickedCollection[] =>
+  db()
+    .prepare(
+      `select c.id, c.slug, c.name, c.is_public as isPublic from wishlist_collections p
+       join collections c on c.id = p.collection_id where p.wishlist_id = ? order by p.rank`,
+    )
+    .all(wishlistId) as PickedCollection[];
+
+// Picks a collection at the bottom. False for an unknown collection or one already picked.
+export const addWishlistCollection = (wishlistId: number, collectionId: number): boolean =>
+  db()
+    .prepare(
+      `insert into wishlist_collections (wishlist_id, collection_id, rank)
+       select @wishlistId, id, (select coalesce(max(rank), 0) + 1 from wishlist_collections where wishlist_id = @wishlistId)
+       from collections where id = @collectionId
+       on conflict do nothing`,
+    )
+    .run({ wishlistId, collectionId }).changes > 0;
+
+// Unpicks a collection and closes the rank gap. False when it wasn't picked.
+export const removeWishlistCollection = (wishlistId: number, collectionId: number): boolean =>
+  db().transaction(() => {
+    const removed = db()
+      .prepare("delete from wishlist_collections where wishlist_id = ? and collection_id = ? returning rank")
+      .pluck()
+      .get(wishlistId, collectionId) as number | undefined;
+    if (removed === undefined) return false;
+    db().prepare("update wishlist_collections set rank = rank - 1 where wishlist_id = ? and rank > ?").run(wishlistId, removed);
+    return true;
+  })();
+
+// Moves a picked collection to `toRank` (clamped to 1..n) and renumbers 1..n, like `moveWishItem`. False when it
+// isn't picked for this wishlist.
+export const moveWishlistCollection = (wishlistId: number, collectionId: number, toRank: number): boolean =>
+  db().transaction(() => {
+    const ids = db()
+      .prepare("select collection_id from wishlist_collections where wishlist_id = ? order by rank")
+      .pluck()
+      .all(wishlistId) as number[];
+    if (!ids.includes(collectionId)) return false;
+    const setRank = db().prepare("update wishlist_collections set rank = ? where wishlist_id = ? and collection_id = ?");
+    moveInList(ids, ids.indexOf(collectionId), toRank - 1).forEach((id, index) => setRank.run(index + 1, wishlistId, id));
     return true;
   })();

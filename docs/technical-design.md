@@ -39,9 +39,8 @@ can also connect an AI agent through the MCP server at `/api/mcp`, which acts as
 - `item_image` (TICKET-COL-08): an optional image shown for the collection's items without one, stored like an item
   image, set in its own form in the settings. It is decorative in lists (`alt=""`, no enlarge dialog), goes with the
   collection on delete, and is exported like the collection picture (`itemImage` in `data.json`).
-- `show_on_wishlist` (TICKET-WSH-06, default on): while the collection is public and has wants, the public wishlist
-  shows a small reminder card linking to its want tab, in the home page's order (by name). Set in the settings;
-  exported as `showOnWishlist`.
+- Which wishlists show its wants is chosen on each wishlist, not on the collection (TICKET-WSH-12, see § Wishlist).
+  Migration 014 dropped the per-collection `show_on_wishlist` (TICKET-WSH-06).
 
 ### Field
 
@@ -79,15 +78,20 @@ can also connect an AI agent through the MCP server at `/api/mcp`, which acts as
 
 - Wishlists are not bound to a collection (TICKET-WSH-01; several since TICKET-WSH-08). Each has a name, a slug
   (`slugify` / `uniqueSlug` like collections, unique among wishlists only: they live under `/wishlist/`), and is
-  private or public on its own. Listed by name, like collections; no manual order. A new one is private with
-  reminders off; migration 012 turned the one wishlist into `Wishlist` / `wishlist` with its visibility and reminders
-  on, so it looked as before.
+  private or public on its own. Listed by name, like collections; no manual order. A new one is private with no
+  collections picked; migration 012 turned the one wishlist into `Wishlist` / `wishlist` with its visibility, so it
+  looked as before.
 - Items have fixed fields: title (required), link (http(s) only), note, price (free text: nothing sorts or sums it)
   and one image. Nothing on them is private. An item belongs to one wishlist; moving it to another is delete and add.
 - Ranked exactly like collection wants, per wishlist: dense 1..n, a new item joins at the bottom, deleting closes the
   gap, moves clamp and renumber in one transaction (`moveInList`), never touching another wishlist's ranks.
 - An item you receive is deleted: there is no received state.
-- `show_reminders`: whether that wishlist's public page shows the collection reminders (TICKET-WSH-06).
+- Picked collections (`wishlist_collections`, TICKET-WSH-12): each wishlist picks and orders the collections whose
+  wants in its price range (`min_price` / `max_price`) show on its public page. Ranked dense 1..n per wishlist like
+  its items; a new pick joins at the bottom, removing one or deleting the collection closes the gap. A picked private
+  collection stays picked but isn't shown, and neither is one without wants in the range. Picked in the wishlist's
+  settings; nothing is picked automatically. Migration 014 replaced `show_reminders` and the collections'
+  `show_on_wishlist` with it: a wishlist with reminders on got every opted-in collection, by name.
 
 ### Schema evolution
 
@@ -118,7 +122,7 @@ can also connect an AI agent through the MCP server at `/api/mcp`, which acts as
 | Route | Shows |
 |---|---|
 | `/` | Index of public collections, below one full-width card per public wishlist, by name (TICKET-WSH-05, TICKET-WSH-10). |
-| `/wishlist/:slug` | A public wishlist, in rank order (TICKET-WSH-04), below reminders of public collections with wants when that wishlist has them on (TICKET-WSH-06). 404 while it is private or unknown. |
+| `/wishlist/:slug` | A public wishlist, in rank order (TICKET-WSH-04), then the in-budget wants of its picked public collections, in the picked order (TICKET-WSH-06, TICKET-WSH-12). 404 while it is private or unknown. |
 | `/wishlist` | Redirects (302) to the first public wishlist by name, so links from before there were several keep working; 404 when none is public (TICKET-WSH-10). |
 | `/:slug` | The `have` tab of a public collection. |
 | `/:slug/want` | The `want` tab, ordered by rank by default. |
@@ -151,7 +155,7 @@ can also connect an AI agent through the MCP server at `/api/mcp`, which acts as
 | `/admin/wishlists/new` | Create a wishlist from a name; the slug is generated, unique among wishlists. |
 | `/admin/w/:slug` | One ranked wishlist, reorder by drag or typed rank (TICKET-WSH-03). |
 | `/admin/w/:slug/items/new`, `/admin/w/:slug/items/:id` | Wishlist item form: title, link, note, price, image; Delete. An item of another wishlist 404s. |
-| `/admin/w/:slug/settings` | Name, slug, public toggle, collection reminders, delete wishlist (with its items' images). |
+| `/admin/w/:slug/settings` | Name, slug, public toggle, budget range, cover, the picked collections in order (add, drag or move, remove; TICKET-WSH-12), delete wishlist (with its items' images). |
 | `/admin/settings` | Default language for visitors; connected apps with Revoke (TICKET-MCP-01). |
 | `/admin/authorize` | OAuth consent for an agent: Approve or Deny (TICKET-MCP-01). |
 | `/admin/export` | Download the full export zip. |
@@ -175,8 +179,8 @@ Tools (`src/features/mcp/tools.ts`): collections (`list_collections`, `get_colle
 (`create_field`, `update_field`), items (`list_items`, `get_item`, `create_item`, `update_item`, `delete_item`,
 `move_want`) and the wishlists (TICKET-WSH-07, TICKET-WSH-11: `list_wishlists`, `create_wishlist`, `list_wishlist`
 and `create_wishlist_item` by wishlist slug, `update_wishlist_item`, `delete_wishlist_item`, `move_wishlist_item` by
-item id, their output naming the item's wishlist). Visibility and reminders, and deleting a collection or a wishlist,
-stay admin-UI only.
+item id, their output naming the item's wishlist; a wishlist's output lists its picked `collections` slugs in order).
+Visibility, the picked collections, and deleting a collection or a wishlist, stay admin-UI only.
 
 ## Auth and security
 
@@ -221,7 +225,9 @@ images/<file>.webp   # all images
 
 Both `data.json` and the CSVs reference images by their path inside the zip (`images/<uuid>.webp`). `data.json`
 carries a `version` number for v2 restore: 2 added the one wishlist (TICKET-WSH-02) under a `wishlist` key; 3 has
-several (TICKET-WSH-08), under `wishlists: [{ name, slug, isPublic, showReminders, items }]`.
+several (TICKET-WSH-08), under `wishlists: [{ name, slug, isPublic, showReminders, items }]`; 4 (TICKET-WSH-12)
+replaces `showReminders` with `collections` (the picked collections' slugs, in order) and drops the collections'
+`showOnWishlist`.
 
 ## Data model
 
@@ -236,8 +242,7 @@ collections(id INTEGER PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NUL
             image TEXT,  -- 004
             default_sort TEXT, default_dir TEXT NOT NULL DEFAULT 'asc',  -- 006
             title_link_field_id INTEGER REFERENCES fields ON DELETE SET NULL,  -- 007
-            item_image TEXT,  -- 008
-            show_on_wishlist INTEGER NOT NULL DEFAULT 1)  -- 011
+            item_image TEXT)  -- 008; 011 added show_on_wishlist, 014 dropped it
 fields(id INTEGER PRIMARY KEY, collection_id INTEGER NOT NULL REFERENCES collections ON DELETE CASCADE,
        label TEXT NOT NULL, type TEXT NOT NULL, options_json TEXT, required INTEGER NOT NULL DEFAULT 0,
        is_public INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL,
@@ -259,11 +264,16 @@ oauth_tokens(token_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES oau
              expires_at INTEGER NOT NULL, used_at INTEGER)
 -- 009, 012: wishlists (TICKET-WSH-01, TICKET-WSH-08). Ranks dense 1..n per wishlist.
 wishlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT UNIQUE NOT NULL,
-          is_public INTEGER NOT NULL DEFAULT 0, show_reminders INTEGER NOT NULL DEFAULT 0,
-          created_at INTEGER, updated_at INTEGER)
+          is_public INTEGER NOT NULL DEFAULT 0,  -- 012 added show_reminders, 014 dropped it
+          created_at INTEGER, updated_at INTEGER,
+          image TEXT, min_price REAL, max_price REAL)  -- 013
 wishlist_items(id INTEGER PRIMARY KEY, wishlist_id INTEGER NOT NULL REFERENCES wishlists ON DELETE CASCADE,
                title TEXT NOT NULL, link TEXT, note TEXT, price TEXT, image TEXT,
                rank INTEGER NOT NULL CHECK (rank >= 1), created_at INTEGER, updated_at INTEGER)
+-- 014: the collections each wishlist shows (TICKET-WSH-12). Ranks dense 1..n per wishlist.
+wishlist_collections(wishlist_id INTEGER NOT NULL REFERENCES wishlists ON DELETE CASCADE,
+                     collection_id INTEGER NOT NULL REFERENCES collections ON DELETE CASCADE,
+                     rank INTEGER NOT NULL CHECK (rank >= 1), PRIMARY KEY (wishlist_id, collection_id))
 ```
 
 - `created_at` / `updated_at` are unix seconds (`DEFAULT (unixepoch())`).

@@ -8,7 +8,7 @@ import { createCollection, getCollectionBySlug, listCollections, updateCollectio
 import { createField, listFields } from "../../db/fields";
 import { countItems, createItem, getItem, listItems } from "../../db/items";
 import { db } from "../../db/connection";
-import { createWishlist, getWishItem, listWishlist } from "../../db/wishlist";
+import { addWishlistCollection, createWishlist, getWishItem, listWishlist } from "../../db/wishlist";
 import { uploadsDir } from "../images/process";
 import { tools } from "./tools";
 
@@ -381,22 +381,27 @@ describe("wishlist tools", () => {
     db().prepare("delete from wishlist_items").run();
   });
 
-  it("lists every wishlist by name with its flags and item count", async () => {
+  it("lists every wishlist by name with its visibility, picked collections in order and item count", async () => {
     await add("Lamp");
     const birthday = createWishlist("Birthday", "birthday");
     db().prepare("update wishlists set is_public = 1 where id = ?").run(birthday);
+    createCollection("Zines", "zines", "Title");
+    createCollection("Atlases", "atlases", "Title");
+    addWishlistCollection(1, getCollectionBySlug("zines")!.id);
+    addWishlistCollection(1, getCollectionBySlug("atlases")!.id);
     expect(await call("list_wishlists")).toEqual([
-      { slug: "birthday", name: "Birthday", public: true, showReminders: false, itemCount: 0 },
-      { slug: "wishlist", name: "Wishlist", public: false, showReminders: true, itemCount: 1 },
+      { slug: "birthday", name: "Birthday", public: true, collections: [], itemCount: 0 },
+      { slug: "wishlist", name: "Wishlist", public: false, collections: ["zines", "atlases"], itemCount: 1 },
     ]);
+    expect(await call("list_wishlist", { wishlist: "wishlist" })).toMatchObject({ collections: ["zines", "atlases"] });
   });
 
-  it("creates a private wishlist without reminders, with a unique slug from the name", async () => {
+  it("creates a private wishlist without collections, with a unique slug from the name", async () => {
     expect(await call("create_wishlist", { name: "Birthday" })).toEqual({
       slug: "birthday",
       name: "Birthday",
       public: false,
-      showReminders: false,
+      collections: [],
       itemCount: 0,
     });
     expect(await call("create_wishlist", { name: "Birthday" })).toMatchObject({ slug: "birthday-2" });

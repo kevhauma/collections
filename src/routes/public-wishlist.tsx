@@ -84,7 +84,7 @@ export default function PublicWishlist({ params }: { params: Params }) {
   const { t } = useLingui();
   const wishlist = requirePublicWishlist(params.slug);
   const wishes = listWishlist(wishlist.id);
-  const groups = wishlist.showReminders ? wishlistSuggestions(wishlist.minPrice, wishlist.maxPrice) : [];
+  const groups = wishlistSuggestions(wishlist);
   const title = wishlist.name;
   return (
     <div className="grid gap-sq-2">
