@@ -16,3 +16,4 @@ ranking it copies), [§ Routes](../technical-design.md#routes).
 - [x] [TICKET-WSH-09](./tickets/TICKET-WSH-09-admin-several-wishlists.md): Admin pages for several wishlists (changes § Routes: Admin; revises WSH-03). Needs TICKET-WSH-08 · v1
 - [x] [TICKET-WSH-10](./tickets/TICKET-WSH-10-public-several-wishlists.md): Public pages and home cards for several wishlists (changes § Routes: Public; revises WSH-04..06). Needs TICKET-WSH-08, TICKET-WSH-09 · v1
 - [x] [TICKET-WSH-11](./tickets/TICKET-WSH-11-mcp-several-wishlists.md): MCP tools for several wishlists (changes § API; revises WSH-07). Needs TICKET-WSH-08 · v1
+- [ ] [TICKET-WSH-12](./tickets/TICKET-WSH-12-pick-collections-per-wishlist.md): Pick and order the collections shown on each wishlist, replacing the per-collection and per-wishlist flags (changes § Collection, § Wishlist, § Export; revises WSH-06, WSH-10, WSH-11). Independent, can ship any time · _unreleased_
