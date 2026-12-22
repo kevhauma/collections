@@ -2,6 +2,7 @@ import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { Outlet } from "react-router";
 import { getCookie } from "../context";
+import { jacketUrl } from "../lib/env";
 import { pageTurnScript } from "../lib/page-motion";
 import { submitOnceScript } from "../lib/submit-once";
 import { forcedTheme, themeCookie } from "../lib/theme";
@@ -25,6 +26,7 @@ const fonts = [kalam400, kalam700, reenieBeanie400];
 // <html> in the server HTML, so a reload never flashes the device's theme first (TICKET-UI-03).
 export const Layout = ({ children }: { children: ReactNode }) => {
   const { locale } = setupRequestI18n();
+  const jacket = jacketUrl();
   return (
     <html lang={locale} data-theme={forcedTheme(getCookie(themeCookie))}>
       <head>
@@ -35,6 +37,8 @@ export const Layout = ({ children }: { children: ReactNode }) => {
         ))}
         {/* In <head>, so it is listening before the first frame fires pagereveal (lib/page-motion.ts). */}
         <script dangerouslySetInnerHTML={{ __html: pageTurnScript }} />
+        {/* Page views for jacket (TICKET-PLAT-05). Only where JACKET_URL is set, i.e. production. */}
+        {jacket && <script defer src={`${jacket}/s.js`} />}
       </head>
       <body>
         {/* First focusable element: off-screen until it gets keyboard focus. */}

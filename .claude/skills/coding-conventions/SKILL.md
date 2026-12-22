@@ -55,7 +55,9 @@ scripts/           # CLI scripts, run with plain `node` (native TS type strippin
   Router: `server.ts` hands them to the `api` export of `entry.rsc.tsx`, which dispatches in
   [src/features/mcp/api.ts](../../../src/features/mcp/api.ts). They skip the cookie-based cross-origin check, never read
   the session cookie, and authorize by Bearer token only (TICKET-MCP-01, ADR 0006).
-- Env: `PORT` (3000), `DATA_DIR` (`./data`, holds `db.sqlite`), `TRUST_PROXY` (parsed by `src/lib/env.ts`).
+- Env: `PORT` (3000), `DATA_DIR` (`./data`, holds `db.sqlite`), `TRUST_PROXY` (parsed by `src/lib/env.ts`),
+  `JACKET_URL` / `JACKET_TOKEN` (usage tracking, unset in dev; [src/lib/jacket.ts](../../../src/lib/jacket.ts) is a
+  copy of jacket's README snippet, TICKET-PLAT-05).
 - The [Dockerfile](../../../Dockerfile) runtime stage copies `dist/`, all of `src/` and `scripts/`, `migrations/` and
   the pruned `node_modules`. Deploy guide: `docs/platform/deploy.md`.
 - Code that plain `node` loads (`src/server.ts`, `scripts/*.ts` and everything they import) uses explicit `.ts`

@@ -4,6 +4,7 @@ import express from "express";
 import { createRequestListener } from "@remix-run/node-fetch-server";
 import { join } from "node:path";
 import { dataDir, parseTrustProxy } from "./lib/env.ts";
+import { jacket } from "./lib/jacket.ts";
 import { isApiPath, isCrossOriginWrite } from "./lib/origin.ts";
 
 type RscEntry = typeof import("./entry.rsc.tsx");
@@ -60,9 +61,9 @@ app.get("/healthz", async (_req, res) => {
 });
 // trustProxy makes request.url carry the scheme and host the browser used (X-Forwarded-Proto / -Host).
 const listenerOptions = { trustProxy: trustProxy !== false && trustProxy !== 0 };
-// The MCP and OAuth endpoints (TICKET-MCP-01), ahead of React Router.
+// The MCP and OAuth endpoints (TICKET-MCP-01), ahead of React Router. jacket records each call (TICKET-PLAT-05).
 const api = createRequestListener(async (request) => (await entry()).api(request), listenerOptions);
-app.use((req, res, next) => (isApiPath(req.path) ? api(req, res) : next()));
+app.use((req, res, next) => (isApiPath(req.path) ? jacket(req, res, () => api(req, res)) : next()));
 const handler = createRequestListener(async (request) => (await entry()).default(request), listenerOptions);
 app.use(handler);
 

@@ -7,3 +7,6 @@ export const parseTrustProxy = (value = ""): boolean | number | string =>
 
 // DATA_DIR holds db.sqlite and uploads/ (docs/platform/deploy.md).
 export const dataDir = (): string => process.env.DATA_DIR ?? "./data";
+
+// The jacket tracker (TICKET-PLAT-05). Unset in dev, so nothing is sent.
+export const jacketUrl = (): string | undefined => process.env.JACKET_URL;

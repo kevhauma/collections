@@ -21,6 +21,8 @@ database migrations at startup. If a migration fails, the container exits instea
 | `PORT` | `3000` | Port inside the container. |
 | `DATA_DIR` | `/data` | Where `db.sqlite` and `uploads/` live. Leave it as is and mount a volume there. |
 | `TRUST_PROXY` | off | Express "trust proxy". Set it to the number of proxies in front (usually `1`). See below. |
+| `JACKET_URL` | unset | The jacket tracker, e.g. `https://jacket.domain.com`. Set: pages load its `s.js` and `/api` calls are reported to it. Unset: nothing is sent. |
+| `JACKET_TOKEN` | unset | This site's token from jacket's `sites.json`, for the `/api` reports. |
 
 ## Without Docker (systemd)
 
